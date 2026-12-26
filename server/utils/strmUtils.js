@@ -329,8 +329,17 @@ function cacheRemoteUrl(remoteUrl, resolvedUrl) {
     const parsed = new URL(resolvedUrl)
     const tParam = Number(parsed.searchParams.get('t'))
     const expiresParam = Number(parsed.searchParams.get('Expires') ?? parsed.searchParams.get('expires'))
-    const signedExpiry = Number.isFinite(tParam) && tParam > 0 ? tParam : Number.isFinite(expiresParam) && expiresParam > 0 ? expiresParam : NaN
-    expiresAt = Number.isFinite(signedExpiry) ? signedExpiry * 1000 - 30_000 : Date.now() + 5 * 60_000
+    // Only treat `t`/`Expires` as a Unix timestamp when it plausibly is one;
+    // some CDNs (139/CMCC EOS) carry a tiny `t` flag plus X-Amz-Expires as a
+    // relative TTL in seconds, and reading that flag as 1970 made every
+    // resolved URL uncacheable.
+    const signedExpiry = Number.isFinite(tParam) && tParam > 1e9 ? tParam : Number.isFinite(expiresParam) && expiresParam > 1e9 ? expiresParam : NaN
+    const amzExpires = Number(parsed.searchParams.get('X-Amz-Expires'))
+    expiresAt = Number.isFinite(signedExpiry)
+      ? signedExpiry * 1000 - 30_000
+      : Number.isFinite(amzExpires) && amzExpires > 0
+        ? Date.now() + amzExpires * 1000 - 30_000
+        : Date.now() + 5 * 60_000
   } catch (error) {
     // Malformed resolved URL: nothing safe to cache.
     return
@@ -437,6 +446,8 @@ function redactUrl(url) {
   if (!url) return ''
   try {
     const parsed = new URL(url)
+    parsed.username = ''
+    parsed.password = ''
     if (parsed.search) parsed.search = '?redacted'
     return parsed.toString()
   } catch (error) {
