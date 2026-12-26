@@ -1184,6 +1184,22 @@ class LibraryItemController {
 
     Logger.info(`[LibraryItemController] User "${req.user.username}" requested download for item "${req.libraryItem.media.title}" file at "${libraryFile.metadata.path}"`)
 
+    // STRM / cloud-mapped files: the file on disk is only a pointer, so serve
+    // the real audio through the same path as playback instead of downloading
+    // the .strm text file (which breaks client offline cache/download).
+    let streamResult
+    try {
+      streamResult = await serveStrmStream(req, res, libraryFile.metadata.path)
+    } catch (error) {
+      Logger.error(`[STRM-DOWNLOAD] serveStrmStream failed: ${error.message || error}`)
+      if (!res.headersSent) return res.sendStatus(502)
+      return res.destroy(error)
+    }
+    if (streamResult.handled) {
+      Logger.info(`[LibraryItemController] Downloaded file "${libraryFile.metadata.path}" via STRM`)
+      return
+    }
+
     if (global.XAccel) {
       const encodedURI = encodeUriPath(global.XAccel + libraryFile.metadata.path)
       Logger.debug(`Use X-Accel to serve static file ${encodedURI}`)

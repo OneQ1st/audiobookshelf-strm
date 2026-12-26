@@ -100,6 +100,7 @@ REACT_CLIENT_PATH="$PWD/client-react" NODE_ENV=production npm start
 | `STRM_GIT_SHA` / `STRM_UPSTREAM_TAG` / `STRM_BUILD_TIME` | 构建注入 | 镜像构建时由 CI 自动写入，`/status` 的 `strmBuild` 与启动日志会显示 | **不用手动设置**；排障时用它确认镜像是哪个补丁 |
 | `STRM_HTTP_MAX_SOCKETS` | `64` | 到 OpenList/CDN 的 keep-alive 连接上限 | 首播少一次 TCP/TLS 握手 |
 | `STRM_PERSIST_URL_CACHE` | 关 | `1`=签名 URL 缓存落盘 `/metadata/strm-url-cache.json` | 重启/自动升级后免冷启动；文件含签名，权限 0600 |
+| `STRM_DIRECT_REDIRECT` | 关 | `1`=直连模式：服务端解析重定向链后 302 客户端到最终 CDN 签名直链，音频字节不过本机 | 签名直链短期有效、拿到链接者可下载该文件；上游不重定向（如 OpenList native_proxy）时自动回落代理 |
 
 ## 三层缓存与「变旧窗口」
 

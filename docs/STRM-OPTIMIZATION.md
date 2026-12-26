@@ -254,6 +254,7 @@ docker logs -f audiobookshelf-strm 2>&1 | grep -E 'STRM-(PLAY|PRELOAD)'
 | `STRM_URL_REFRESH_AHEAD_MS` | `60000` | 提前多久续签 |
 | `STRM_URL_CACHE_MAX` | `500` | 签名 URL 缓存条数（LRU） |
 | `STRM_PERSIST_URL_CACHE` | 关 | `1`=落盘 `/metadata/strm-url-cache.json`（0600） |
+| `STRM_DIRECT_REDIRECT` | 关 | `1`=302 客户端直连最终 CDN 签名直链（无重定向时回落代理） |
 | `STRM_HTTP_MAX_SOCKETS` | `64` | keep-alive 连接上限 |
 | `STRM_SESSION_RESOLVE_CONCURRENCY` | `8` | 建会话时解析并发 |
 | `STRM_SESSION_RESOLVE_LIMIT` | `100` | 建会话时最多预解析多少轨（`0`=不限） |

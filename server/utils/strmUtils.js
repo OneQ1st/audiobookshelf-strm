@@ -1260,6 +1260,72 @@ module.exports.startCacheWrite = startCacheWrite
 module.exports.mimeForUrl = mimeForUrl
 
 /**
+ * Optional direct mode (STRM_DIRECT_REDIRECT=1): resolve the upstream redirect
+ * chain server-side (STRM -> OpenList -> signed CDN URL) and answer the client
+ * with a 302 to the final CDN URL, so audio bytes flow client <-> CDN and do
+ * not transit this server. The signed URL is short-lived; anyone holding it can
+ * fetch that one file until it expires, which is the accepted trade-off of
+ * direct mode. Falls back to proxying when the upstream serves bytes directly
+ * without a redirect (e.g. OpenList native_proxy storages), because then there
+ * is no credential-free URL to hand out.
+ *
+ * @param {string} remoteUrl
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @returns {Promise<boolean>} True when a redirect was sent.
+ */
+async function tryDirectRedirect(remoteUrl, req, res) {
+  if (process.env.STRM_DIRECT_REDIRECT !== '1') return false
+
+  const cachedUrl = getCachedRemoteUrl(remoteUrl)
+  if (cachedUrl && cachedUrl !== remoteUrl) {
+    Logger.info(`[STRM-PLAY] mode=direct-redirect source=${describePath(remoteUrl)} cache=hit range=${describeRange(req.headers.range)}`)
+    res.redirect(302, cachedUrl)
+    return true
+  }
+
+  let location = null
+  try {
+    const response = await axios({
+      method: 'get',
+      url: remoteUrl,
+      responseType: 'stream',
+      maxRedirects: 0,
+      timeout: UPSTREAM_TIMEOUTS.resolve,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 Audiobookshelf STRM Relay',
+        'Accept-Encoding': 'identity',
+        Range: 'bytes=0-0'
+      },
+      validateStatus: (status) => status >= 200 && status < 400,
+      ...AGENT_CONFIG,
+      ...UPSTREAM_PROXY_CONFIG
+    })
+    location = response.headers.location || null
+    response.data.destroy()
+  } catch (error) {
+    location = error.response?.headers?.location || null
+    error.response?.data?.destroy?.()
+    if (!location) {
+      Logger.warn(`[STRM-PLAY] Direct resolve failed (status=${error.response?.status || 'n/a'} code=${error.code || 'n/a'}); falling back to proxy`)
+      return false
+    }
+  }
+
+  if (!location) {
+    Logger.info(`[STRM-PLAY] mode=direct-redirect unavailable (upstream served bytes without redirect); falling back to proxy source=${describePath(remoteUrl)}`)
+    return false
+  }
+
+  const resolvedUrl = new URL(location, remoteUrl).toString()
+  cacheRemoteUrl(remoteUrl, resolvedUrl)
+  Logger.info(`[STRM-PLAY] mode=direct-redirect source=${describePath(remoteUrl)} cache=miss range=${describeRange(req.headers.range)}`)
+  res.redirect(302, resolvedUrl)
+  return true
+}
+module.exports.tryDirectRedirect = tryDirectRedirect
+
+/**
  * Proxy a remote URL to the client, forwarding Range requests for seek support.
  * Follows redirects server-side so the client only ever talks to ABS.
  *
@@ -1268,6 +1334,8 @@ module.exports.mimeForUrl = mimeForUrl
  * @param {import('express').Response} res
  */
 async function proxyRemoteStream(remoteUrl, req, res) {
+  if (await tryDirectRedirect(remoteUrl, req, res)) return
+
   // Disk cache first: a completed track is served locally with Range support, so
   // the player's 4-6 overlapping range requests cost zero cross-border latency.
   const cachedTrack = getCachedTrack(remoteUrl)
